@@ -6,8 +6,9 @@ app = FastAPI()
 
 PROFILES = ["X10", "X11", "X12", "X14", "K20", "K30"]
 
-DATA_DIR = os.getenv("DATA_DIR", "/data")
+DATA_DIR = os.getenv("DATA_DIR", "/tmp")
 IMAGES_DIR = os.path.join(DATA_DIR, "images")
+os.makedirs(IMAGES_DIR, exist_ok=True)
 CSV_PATH = os.path.join(DATA_DIR, "captures.csv")
 
 TOKENS = os.getenv("POTUZ_TOKENS", "1234").split(",")
@@ -41,11 +42,26 @@ async def capture(
     auth(authorization)
     ensure()
 
-    meta = json.loads(meta_json)
+    try:
+        meta = json.loads(meta_json)
+    except Exception:
+        raise HTTPException(status_code=400, detail="meta_json is not valid JSON")
+
+    # vezmeme hodnoty tolerantně (frontend může posílat různá jména)
+    profile = meta.get("profile_id") or meta.get("profile")
+    side = meta.get("side")
+    has_ref = meta.get("has_reference_object", False)
+    notes = meta.get("notes", "")
+
+    if not profile:
+        raise HTTPException(status_code=400, detail="Missing profile_id")
+    if not side:
+        raise HTTPException(status_code=400, detail="Missing side")
+
     cid = str(uuid.uuid4())
     ts = datetime.datetime.utcnow().isoformat()
 
-    path = f"{IMAGES_DIR}/{cid}.jpg"
+    path = os.path.join(IMAGES_DIR, f"{cid}.jpg")
     with open(path, "wb") as f:
         f.write(await image.read())
 
@@ -53,12 +69,15 @@ async def capture(
         csv.writer(f).writerow([
             cid,
             ts,
-            meta["profile_id"],
-            meta["side"],
-            meta["has_reference_object"],
-            meta.get("notes",""),
+            profile,
+            side,
+            bool(has_ref),
+            notes,
             path
         ])
+
+    return {"id": cid}
+
 
     return {"id": cid}
 
